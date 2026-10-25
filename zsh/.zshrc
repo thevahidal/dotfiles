@@ -77,6 +77,14 @@ ZSH_THEME="powerlevel10k/powerlevel10k"
 # Custom plugins may be added to $ZSH_CUSTOM/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
+# tmux/GUI terminals can inherit a stale VIRTUAL_ENV (e.g. from tmux's
+# baked-in server env) without the matching deactivate() function, which
+# breaks pyautoenv's chpwd hook ("command not found: deactivate").
+if [[ -n "$VIRTUAL_ENV" ]] && ! typeset -f deactivate >/dev/null; then
+	PATH="${PATH//${VIRTUAL_ENV}\/bin:/}"
+	unset VIRTUAL_ENV VIRTUAL_ENV_PROMPT
+fi
+
 plugins=(
 	git
 	pyautoenv
@@ -173,3 +181,13 @@ export PATH="$HOME/.local/bin:$PATH"
 
 # Added by Antigravity CLI installer
 export PATH="/Users/vahidalavi/.local/bin:$PATH"
+export DIRENV_LOG_FORMAT=""
+eval "$(direnv hook zsh)"
+# direnv's "loading"/"export" messages ignore DIRENV_LOG_FORMAT and print on the
+# first precmd, which lands inside p10k's instant-prompt capture window and
+# triggers its "console output during initialization" warning. Silence stderr.
+_direnv_hook() {
+  trap -- '' SIGINT
+  eval "$("/opt/homebrew/bin/direnv" export zsh 2>/dev/null)"
+  trap - SIGINT
+}

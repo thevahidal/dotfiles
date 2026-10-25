@@ -1,0 +1,157 @@
+// Zed keymap
+//
+// For information on binding keys, see the Zed
+// documentation: https://zed.dev/docs/key-bindings
+//
+// To see the default key bindings run `zed: open default keymap`
+// from the command palette.
+[
+  {
+    "context": "Workspace",
+    "bindings": {
+      // "shift shift": "file_finder::Toggle"
+      "ctrl-/": "terminal_panel::Toggle", // Terminal
+    },
+  },
+
+  // Panel toggles: open + focus, or close if already focused
+  {
+    "context": "(VimControl && vim_mode == normal) || EmptyPane || ((ProjectPanel || OutlinePanel) && not_editing) || (GitPanel && ChangesList)",
+    "bindings": {
+      "space e": "project_panel::Toggle", // Explorer
+      "space g g": "git_panel::Toggle", // Git
+      "space c s": "outline_panel::Toggle", // Symbols outline
+      "space a a": "multi_workspace::ToggleWorkspaceSidebar", // Threads sidebar
+      "space a p": "agent::Toggle", // Agent panel
+      "space u h": "workspace::ToggleLeftDock",
+      "space u j": "workspace::ToggleBottomDock",
+      "space u l": "workspace::ToggleRightDock",
+    },
+  },
+
+  // Threads sidebar sits outside the panes, so ctrl-l flips focus back
+  {
+    "context": "ThreadsSidebar",
+    "bindings": {
+      "ctrl-l": "multi_workspace::FocusWorkspaceSidebar",
+    },
+  },
+  {
+    "context": "VimControl && vim_mode == normal",
+    "bindings": {
+      // Leader Leader -> File Finder (Telescope / fzf-lua default in LazyVim)
+      "space space": "file_finder::Toggle",
+
+      // --- Search (space s) ---
+      "space s g": "pane::DeploySearch", // Live Grep (cwd)
+      "space s r": ["pane::DeploySearch", { "replace_enabled": true }],
+
+      // FIX: Correct action for recent projects selector
+      "space f r": "projects::OpenRecent",
+      "space s f": "file_finder::Toggle", // Search Files
+      "space s b": "tab_switcher::Toggle", // Search Buffers
+      "space s s": "outline::Toggle", // Search LSP Symbols
+      "space s S": "project_symbols::Toggle", // Search Workspace Symbols
+      "space s d": "diagnostics::Deploy", // Search Document Diagnostics
+
+      // --- Files & Buffers (space f / space b) ---
+      "space f f": "file_finder::Toggle", // Find Files
+      "space f n": "workspace::NewFile", // New File
+      "H": "pane::ActivatePreviousItem",
+      "L": "pane::ActivateNextItem",
+
+      // Split Pane Navigation
+      "ctrl-h": "workspace::ActivatePaneLeft",
+      "ctrl-j": "workspace::ActivatePaneDown",
+      "ctrl-k": "workspace::ActivatePaneUp",
+      "ctrl-l": "workspace::ActivatePaneRight",
+
+      // --- Buffer Management ---
+      "space b d": "pane::CloseActiveItem", // Delete/Close Buffer
+      "space b o": "pane::CloseInactiveItems", // Delete Other Buffers
+      "space b b": "tab_switcher::Toggle", // Switch Buffer
+
+      // --- Code / LSP (space c) ---
+      "space c a": "editor::ToggleCodeActions", // Code Action
+      "space c r": "editor::Rename", // Rename Symbol
+      "space c f": "editor::Format", // Format Document
+      "space c d": "editor::ToggleDiagnostics", // Line Diagnostics
+
+      // --- Git (space g) ---
+      "space g b": "editor::ToggleGitBlame", // Git Blame Line
+      "space g d": "editor::GoToDefinition", // same as g d
+      "g r": "editor::FindAllReferences",
+      "space g r": "editor::FindAllReferences",
+
+      // --- Windows & UI (space w / space u) ---
+      "space w d": "pane::CloseActiveItem", // Delete Window
+      "space w s": "pane::SplitDown", // Split Window Below
+      "space w v": "pane::SplitRight", // Split Window Right
+      "space u z": "workspace::ToggleCenteredLayout", // Zen Mode
+      "space u w": "editor::ToggleSoftWrap", // Toggle Word Wrap
+      "space q q": "zed::Quit", // Quit Zed
+    },
+  },
+  {
+    "context": "Editor && vim_mode == insert",
+    "bindings": {
+      // "j k": "vim::NormalBefore"
+    },
+  },
+
+  // References / search results: enter jumps to the location
+  {
+    "context": "Editor && multibuffer && vim_mode == normal",
+    "bindings": {
+      "enter": "editor::OpenExcerpts",
+    },
+  },
+
+  // Terminal / agent panel swallow ctrl-h, so bind pane nav there too
+  {
+    "context": "Terminal || ProjectPanel || AgentPanel || (AgentPanel > Editor)",
+    "bindings": {
+      "ctrl-h": "workspace::ActivatePaneLeft",
+      "ctrl-j": "workspace::ActivatePaneDown",
+      "ctrl-k": "workspace::ActivatePaneUp",
+      "ctrl-l": "workspace::ActivatePaneRight",
+    },
+  },
+
+  // File tree: l opens and focuses the editor, a adds, d trashes
+  {
+    "context": "ProjectPanel && not_editing",
+    "bindings": {
+      "l": "project_panel::OpenPermanent",
+      "a": "project_panel::NewFile",
+      "d": ["project_panel::Trash", { "skip_prompt": false }],
+      "h": "project_panel::CollapseSelectedEntry",
+    },
+  },
+
+  // 3. Project Search Input Field: Escape closes the Search Tab
+  {
+    "context": "search > Editor",
+    "bindings": {
+      "escape": "pane::CloseActiveItem",
+    },
+  },
+
+  // 4. In-File Buffer Search Input Field: Escape closes the Search Bar
+  {
+    "context": "BufferSearchBar > Editor",
+    "bindings": {
+      "escape": "buffer_search::Dismiss",
+    },
+  },
+
+  // 2. Empty Window Mappings (When ZERO tabs are open)
+  {
+    "context": "EmptyPane",
+    "bindings": {
+      "space space": "file_finder::Toggle",
+      "space f f": "file_finder::Toggle",
+      "space f r": "projects::OpenRecent",
+    },
+  },
+]

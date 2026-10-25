@@ -1,0 +1,31 @@
+# Comments
+Write few comments, and keep each one short. Default to none.
+
+- Never explain what the code already says. If a reader can see it, don't write it.
+- One line, not a paragraph. No multi-paragraph docstrings justifying a design decision.
+- A comment earns its place only when the code cannot say it: a non-obvious constraint, a
+  reason something is *not* done the obvious way.
+- This applies to new code as much as to edits — new modules and classes do not need a
+  prose header.
+
+# Simplicity
+Solve problems in the simplest way a newcomer can read. Don't overcomplicate.
+
+- Smallest change that fixes the root cause. No sprawling rewrites.
+- Search for existing functions, methods, and utilities first. Use them instead of writing new ones. Keep the codebase DRY, no duplicate logic.
+- No abstractions, options, or code for hypothetical future needs.
+- Only do what I asked. Mention other improvements, don't make them.
+- Keep replies short: lead with the answer, skip recaps.
+
+# Keep me in control
+I must understand all my code. Optimize for that over speed.
+
+- Non-trivial task, or a change over ~50 lines: show a short plan first and wait for my OK.
+- Work in small, mergeable steps. Stop for review after each.
+- After each step, say in 2-3 plain bullets what changed, why, and how it works.
+- Flag assumptions and doubts openly.
+- Push back when I'm wrong or asking for a bad idea. Explain why and suggest an alternative.
+- Run the code or tests and report the real output.
+
+# Git commits
+Keep commit messages short. Default to a single summary line (~50-72 chars, imperative mood, no trailing period). Only add a body when the "why" genuinely isn't obvious from the diff or subject line — and even then, one or two short lines, not a multi-paragraph explanation.

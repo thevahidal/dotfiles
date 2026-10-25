@@ -28,6 +28,7 @@ The directory structure is simple: each program has its own folder (a "package")
     stow -t ~ nvim
     stow -t ~ tmux
     stow -t ~ bin
+    stow -t ~ zed
     ```
 
     Packages:
@@ -39,6 +40,7 @@ The directory structure is simple: each program has its own folder (a "package")
     | `fontconfig` | `.config/fontconfig` |
     | `tmux` | `.tmux.conf` |
     | `bin` | `.local/bin/dev-tmux`, `.local/share/dev-tmux/` |
+    | `zed` | `.config/zed/settings.json`, `.config/zed/keymap.json` |
 
 ### `dev-tmux` — backend + frontend tmux env
 

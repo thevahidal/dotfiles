@@ -1,0 +1,14 @@
+#!/bin/sh
+# Copy-mode: open wrapped URL under mouse, else select pane.
+export TMUX_MOUSE_HYPERLINK="${TMUX_MOUSE_HYPERLINK:-}"
+export TMUX_MOUSE_LINE="${TMUX_MOUSE_LINE:-}"
+export TMUX_MOUSE_X="${TMUX_MOUSE_X:-0}"
+export TMUX_MOUSE_Y="${TMUX_MOUSE_Y:-0}"
+export TMUX_PANE="${TMUX_PANE:-}"
+export TMUX_PANE_WIDTH="${TMUX_PANE_WIDTH:-0}"
+
+if tmux-open-mouse-url; then
+  exit 0
+fi
+
+tmux select-pane -t="${TMUX_PANE:-=}"

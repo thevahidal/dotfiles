@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Open URL under tmux mouse: OSC 8, else http(s) spanning soft-wrapped lines.
+
+mouse_line is one screen row — wrapped URLs are truncated. We join adjacent rows
+that look like one wrapped URL, then pick the longest URL under the cursor.
+
+Env (from ~/.tmux.conf):
+  TMUX_PANE, TMUX_MOUSE_HYPERLINK, TMUX_MOUSE_LINE, TMUX_MOUSE_X, TMUX_MOUSE_Y,
+  TMUX_PANE_WIDTH
+Exit 0 if opened, 1 if no URL.
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime
+
+URL_RE = re.compile(r"https?://[^\s<>\"'\\\\]+")
+FRAG_RE = re.compile(r"[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
+CONTINUATION_RE = re.compile(r"^\s*[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]")
+PROMPT_RE = re.compile(r"^\s*[→$%#➜]")
+URL_TAIL_RE = re.compile(r"[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]$")
+DEBUG_LOG = "/tmp/tmux-url-debug.log"
+# Claude CLI hard-wraps a few columns short of the pane edge.
+WRAP_MARGIN = 3
+
+
+def clean(url: str) -> str:
+    return url.rstrip(".,;:)!?]}>'\"")
+
+
+def debug(msg: str) -> None:
+    if os.environ.get("TMUX_URL_DEBUG"):
+        with open(DEBUG_LOG, "a", encoding="utf-8") as fh:
+            fh.write(f"{datetime.now().isoformat(timespec='seconds')} {msg}\n")
+
+
+def fragment_at(line: str, col: int) -> str:
+    if not line:
+        return ""
+    col = max(0, min(col, max(len(line) - 1, 0)))
+    for match in FRAG_RE.finditer(line):
+        if match.start() - 1 <= col < match.end() + 1:
+            return match.group(0)
+    return ""
+
+
+def capture_joined(pane: str) -> str:
+    try:
+        out = subprocess.check_output(
+            ["tmux", "capture-pane", "-t", pane, "-p", "-J", "-N"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return ""
+    return out
+
+
+def capture_screen(pane: str) -> list[str]:
+    try:
+        out = subprocess.check_output(
+            ["tmux", "capture-pane", "-t", pane, "-p", "-N"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return []
+    return out.splitlines()
+
+
+def is_url_continuation_line(line: str) -> bool:
+    stripped = line.lstrip()
+    if not stripped:
+        return False
+    if re.match(r"^https?://", stripped):
+        return False
+    return CONTINUATION_RE.match(line) is not None
+
+
+def rows_continue(prev: str, nxt: str, width: int) -> bool:
+    """True when nxt continues a wrapped URL from prev."""
+    if not is_url_continuation_line(nxt):
+        return False
+    prev_stripped = prev.rstrip()
+    if not URL_TAIL_RE.search(prev_stripped):
+        return False
+    # Only a row that ran into the right edge wraps; a short row ended on its own.
+    return width > 0 and len(prev_stripped) >= width - WRAP_MARGIN
+
+
+def join_url_block(lines: list[str], y: int, width: int) -> tuple[str, int]:
+    if not lines or y < 0 or y >= len(lines):
+        return "", y
+
+    start = y
+    while start > 0 and rows_continue(lines[start - 1], lines[start], width):
+        start -= 1
+
+    end = y
+    while end < len(lines) - 1 and rows_continue(lines[end], lines[end + 1], width):
+        end += 1
+
+    # Include earlier row that holds the scheme if we only caught the tail.
+    while start > 0 and not URL_RE.search(lines[start]):
+        if rows_continue(lines[start - 1], lines[start], width):
+            start -= 1
+        else:
+            break
+
+    parts: list[str] = []
+    for i in range(start, end + 1):
+        chunk = lines[i].rstrip()
+        if i > start:
+            chunk = chunk.lstrip()
+        parts.append(chunk)
+    return "".join(parts), start
+
+
+def approx_column(lines: list[str], start: int, y: int, col: int) -> int:
+    offset = 0
+    for i in range(start, y):
+        chunk = lines[i].rstrip()
+        if i > start:
+            chunk = chunk.lstrip()
+        offset += len(chunk)
+    row = lines[y].rstrip()
+    if y > start:
+        leading = len(row) - len(row.lstrip())
+        return offset + max(0, col - leading)
+    return offset + col
+
+
+def resolve_row(screen: list[str], line: str, col: int, mouse_y: int) -> int:
+    if 0 <= mouse_y < len(screen):
+        return mouse_y
+    if line:
+        for i, row in enumerate(screen):
+            if row == line:
+                return i
+        needle = line.strip()
+        if needle:
+            for i, row in enumerate(screen):
+                if needle in row:
+                    return i
+    frag = fragment_at(line, col)
+    if frag:
+        for i, row in enumerate(screen):
+            if frag in row:
+                return i
+    return -1
+
+
+def pick_url(fragment: str, candidates: list[str]) -> str | None:
+    if not candidates:
+        return None
+
+    unique: list[str] = []
+    for raw in candidates:
+        url = clean(raw)
+        if url and url not in unique:
+            unique.append(url)
+
+    if not unique:
+        return None
+
+    if fragment:
+        frag = clean(fragment)
+        scored: list[tuple[int, str]] = []
+        for url in unique:
+            if url == frag:
+                scored.append((300, url))
+            elif url.startswith(frag) or frag.startswith(url):
+                scored.append((200 + len(url), url))
+            elif frag in url:
+                scored.append((100 + len(url), url))
+            elif url in frag:
+                scored.append((50 + len(url), url))
+        if scored:
+            scored.sort(key=lambda x: x[0], reverse=True)
+            return scored[0][1]
+
+    return max(unique, key=len)
+
+
+def url_at_column(text: str, col: int) -> str | None:
+    for match in URL_RE.finditer(text):
+        if match.start() - 1 <= col < match.end() + 1:
+            return clean(match.group(0))
+    return None
+
+
+def choose_url(
+    hyper: str,
+    line: str,
+    col: int,
+    frag: str,
+    logical: str,
+    approx_col: int,
+) -> str | None:
+    candidates: list[str] = []
+    if hyper:
+        candidates.append(clean(hyper))
+    if logical:
+        candidates.extend(clean(m.group(0)) for m in URL_RE.finditer(logical))
+        hit = url_at_column(logical, approx_col)
+        if hit:
+            candidates.append(hit)
+    candidates.extend(clean(m.group(0)) for m in URL_RE.finditer(line))
+
+    if frag:
+        frag = clean(frag)
+        matching = [
+            clean(c)
+            for c in candidates
+            if c and (frag in clean(c) or clean(c) in frag)
+        ]
+        if matching:
+            return max(matching, key=len)
+
+    chosen = pick_url(frag, candidates)
+    cleaned = [clean(c) for c in candidates if c]
+    if cleaned:
+        longest = max(cleaned, key=len)
+        if chosen and len(longest) > len(chosen) and (
+            chosen in longest or (frag and frag in longest)
+        ):
+            return longest
+    return chosen
+
+
+def parse_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def main() -> int:
+    hyper = os.environ.get("TMUX_MOUSE_HYPERLINK", "").strip()
+    line = os.environ.get("TMUX_MOUSE_LINE", "")
+    pane = os.environ.get("TMUX_PANE", "")
+    col = parse_int("TMUX_MOUSE_X", 0)
+    width = parse_int("TMUX_PANE_WIDTH", 0)
+    mouse_y = parse_int("TMUX_MOUSE_Y", -1)
+    frag = fragment_at(line, col)
+
+    if hyper:
+        subprocess.call(["open", hyper])
+        return 0
+
+    debug(
+        f"pane={pane} y={mouse_y} x={col} w={width} hyper={hyper!r} "
+        f"line={line!r} frag={frag!r}"
+    )
+
+    logical = ""
+    approx_col = col
+    if pane:
+        screen = capture_screen(pane)
+        row = resolve_row(screen, line, col, mouse_y)
+        debug(f"resolved_row={row} screen_lines={len(screen)}")
+        if row >= 0:
+            logical, start = join_url_block(screen, row, width)
+            approx_col = approx_column(screen, start, row, col)
+            debug(f"logical={logical[:160]!r} approx_col={approx_col}")
+
+        if not logical:
+            joined = capture_joined(pane)
+            if joined:
+                logical = joined
+                debug("fallback capture-pane -J")
+
+    chosen = choose_url(hyper, line, col, frag, logical, approx_col)
+    debug(f"chosen={chosen!r}")
+
+    if not chosen:
+        return 1
+
+    subprocess.call(["open", chosen])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

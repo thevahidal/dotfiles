@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Generic backend + frontend tmux launcher.
 #
-# Layout:
+# Default layout (agent,backend|empty,frontend):
 #   +--------+----------+
 #   | agent  | empty    |
 #   +--------+----------+
@@ -9,8 +9,10 @@
 #   +--------+----------+
 #
 # Usage:
-#   dev-tmux [ROOT]           # start or attach (ROOT defaults to cwd)
-#   dev-tmux --kill [ROOT]    # kill session + free PORTS
+#   dev-tmux [ROOT]                       # start or attach (ROOT defaults to cwd)
+#   dev-tmux --kill [ROOT]                # kill session + free PORTS
+#   dev-tmux --exclude=agent,empty [ROOT] # start without some panes
+#   dev-tmux --layout='agent,agent|empty,agent' [ROOT]
 #
 # Config (later wins): defaults → $ROOT/.dev-tmux → env DEV_TMUX_*
 # See: ~/.local/share/dev-tmux/dev-tmux.example
@@ -18,21 +20,36 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-Usage: dev-tmux [--kill] [ROOT]
+Usage: dev-tmux [--kill] [--layout=LAYOUT] [--exclude=PANE,...] [ROOT]
+
+Panes: agent, empty, backend, frontend (any may repeat)
+  -l, --layout=LAYOUT      columns split by '|', panes top-to-bottom by ','
+                           default: agent,backend|empty,frontend
+  -e, --exclude=PANE,...   skip these panes when creating the session
 
 Config file: $ROOT/.dev-tmux  (KEY=value)
 Env overrides: DEV_TMUX_SESSION, DEV_TMUX_BACKEND_DIR, DEV_TMUX_BACKEND_CMD,
                DEV_TMUX_FRONTEND_DIR, DEV_TMUX_FRONTEND_CMD, DEV_TMUX_PORTS,
-               DEV_TMUX_AGENT_CMD
+               DEV_TMUX_AGENT_CMD, DEV_TMUX_LAYOUT
 EOF
   exit 2
 }
 
 KILL=0
 ROOT=""
+EXCLUDE=""
+LAYOUT_ARG=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --kill) KILL=1; shift ;;
+    --layout=*) LAYOUT_ARG="${1#*=}"; shift ;;
+    --layout) [[ $# -ge 2 ]] || usage; LAYOUT_ARG="$2"; shift 2 ;;
+    -l=*) LAYOUT_ARG="${1#*=}"; shift ;;
+    -l) [[ $# -ge 2 ]] || usage; LAYOUT_ARG="$2"; shift 2 ;;
+    --exclude=*) EXCLUDE="${1#*=}"; shift ;;
+    --exclude) [[ $# -ge 2 ]] || usage; EXCLUDE="$2"; shift 2 ;;
+    -e=*) EXCLUDE="${1#*=}"; shift ;;
+    -e) [[ $# -ge 2 ]] || usage; EXCLUDE="$2"; shift 2 ;;
     -h|--help) usage ;;
     -*)
       echo "Unknown option: $1" >&2
@@ -46,6 +63,22 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+check_pane() {
+  case "$2" in
+    agent|empty|backend|frontend) ;;
+    *)
+      echo "dev-tmux: unknown pane in $1: $2" >&2
+      echo "Panes: agent, empty, backend, frontend" >&2
+      exit 2
+      ;;
+  esac
+}
+
+IFS=',' read -ra excluded <<<"$EXCLUDE"
+for pane in "${excluded[@]}"; do
+  [[ -n "$pane" ]] && check_pane --exclude "$pane"
+done
+
 ROOT="${ROOT:-${DEV_TMUX_ROOT:-$PWD}}"
 ROOT="$(cd "$ROOT" && pwd)"
 
@@ -57,6 +90,7 @@ FRONTEND_DIR=web
 FRONTEND_CMD=""
 PORTS=""
 AGENT_CMD=agent
+LAYOUT="agent,backend|empty,frontend"
 
 load_config() {
   local file=$1 key val
@@ -85,6 +119,7 @@ FRONTEND_DIR="${DEV_TMUX_FRONTEND_DIR:-$FRONTEND_DIR}"
 FRONTEND_CMD="${DEV_TMUX_FRONTEND_CMD:-$FRONTEND_CMD}"
 PORTS="${DEV_TMUX_PORTS:-$PORTS}"
 AGENT_CMD="${DEV_TMUX_AGENT_CMD:-$AGENT_CMD}"
+LAYOUT="${LAYOUT_ARG:-${DEV_TMUX_LAYOUT:-$LAYOUT}}"
 
 # Strip optional surrounding quotes from config values.
 strip_quotes() {
@@ -105,6 +140,7 @@ FRONTEND_DIR="$(strip_quotes "$FRONTEND_DIR")"
 FRONTEND_CMD="$(strip_quotes "$FRONTEND_CMD")"
 PORTS="$(strip_quotes "$PORTS")"
 AGENT_CMD="$(strip_quotes "$AGENT_CMD")"
+LAYOUT="$(strip_quotes "$LAYOUT")"
 
 if ! command -v tmux >/dev/null 2>&1; then
   echo "tmux not found. Install: brew install tmux" >&2
@@ -167,30 +203,98 @@ if tmux has-session -t "$SESSION" 2>/dev/null; then
   exec tmux attach -t "$SESSION"
 fi
 
-if [[ -z "$BACKEND_CMD" || -z "$FRONTEND_CMD" ]]; then
-  echo "dev-tmux: BACKEND_CMD and FRONTEND_CMD required (set in $ROOT/.dev-tmux or DEV_TMUX_*)." >&2
-  echo "Example: ~/.local/share/dev-tmux/dev-tmux.example" >&2
+# Parse LAYOUT into columns, dropping excluded panes and emptied columns.
+is_excluded() { [[ ",$EXCLUDE," == *",$1,"* ]]; }
+COLS=()
+IFS='|' read -ra raw_cols <<<"$LAYOUT"
+for col in "${raw_cols[@]}"; do
+  kept=""
+  IFS=',' read -ra names <<<"$col"
+  for name in "${names[@]}"; do
+    check_pane layout "$name"
+    is_excluded "$name" || kept+="${kept:+,}$name"
+  done
+  [[ -n "$kept" ]] && COLS+=("$kept")
+done
+if (( ${#COLS[@]} == 0 )); then
+  echo "dev-tmux: no panes left (layout '$LAYOUT', excluded '$EXCLUDE')" >&2
   exit 1
 fi
 
-# Fresh session: 2x2 — agent | empty / backend | frontend
+ALL=",$(IFS=,; echo "${COLS[*]}"),"
+for pane in backend frontend; do
+  var="${pane^^}_CMD"
+  if [[ "$ALL" == *",$pane,"* && -z "${!var}" ]]; then
+    echo "dev-tmux: $var required (set in $ROOT/.dev-tmux or DEV_TMUX_*, or pass --exclude=$pane)." >&2
+    echo "Example: ~/.local/share/dev-tmux/dev-tmux.example" >&2
+    exit 1
+  fi
+done
+
+pane_dir() {
+  case "$1" in
+    backend) echo "$ROOT/$BACKEND_DIR" ;;
+    frontend) echo "$ROOT/$FRONTEND_DIR" ;;
+    *) echo "$ROOT" ;;
+  esac
+}
+pane_cmd() {
+  case "$1" in
+    agent) echo "$AGENT_CMD" ;;
+    backend) echo "$BACKEND_CMD" ;;
+    frontend) echo "$FRONTEND_CMD" ;;
+  esac
+}
+# Servers get a short row: agent+backend in one column splits 75/25.
+weight() {
+  case "$1" in
+    backend|frontend) echo 1 ;;
+    *) echo 3 ;;
+  esac
+}
+
 # Use pane IDs (-P -F) — index numbers shift after each split.
+# Each split hands the new pane the share of everything still to come.
 tmux new-session -d -s "$SESSION" -n dev -c "$ROOT"
-PANE_AGENT=$(tmux display-message -t "$SESSION:dev" -p '#{pane_id}')
-if [[ -n "$AGENT_CMD" ]]; then
-  tmux send-keys -t "$PANE_AGENT" "$AGENT_CMD" C-m
-fi
+ANCHORS=("$(tmux display-message -t "$SESSION:dev" -p '#{pane_id}')")
+first_dir=$(pane_dir "${COLS[0]%%,*}")
+[[ "$first_dir" != "$ROOT" ]] && tmux send-keys -t "${ANCHORS[0]}" "cd $(printf '%q' "$first_dir")" C-m
 
-PANE_EMPTY=$(tmux split-window -P -F '#{pane_id}' -h -t "$PANE_AGENT" -c "$ROOT")
+n=${#COLS[@]}
+for ((c = 1; c < n; c++)); do
+  ANCHORS+=("$(tmux split-window -P -F '#{pane_id}' -h -l "$(( (n - c) * 100 / (n - c + 1) ))%" \
+    -t "${ANCHORS[c - 1]}" -c "$(pane_dir "${COLS[c]%%,*}")")")
+done
 
-# -p = new (bottom) pane %; top keeps rest → taller first row
-PANE_BACKEND=$(tmux split-window -P -F '#{pane_id}' -v -p 25 -t "$PANE_AGENT" -c "$ROOT/$BACKEND_DIR")
-tmux send-keys -t "$PANE_BACKEND" "$BACKEND_CMD" C-m
+PANE_IDS=(); PANE_NAMES=()
+for ((c = 0; c < n; c++)); do
+  IFS=',' read -ra names <<<"${COLS[c]}"
+  rest=0
+  for name in "${names[@]}"; do rest=$(( rest + $(weight "$name") )); done
+  target="${ANCHORS[c]}"
+  PANE_IDS+=("$target"); PANE_NAMES+=("${names[0]}")
+  for ((j = 1; j < ${#names[@]}; j++)); do
+    above=$(weight "${names[j - 1]}")
+    target=$(tmux split-window -P -F '#{pane_id}' -v -l "$(( (rest - above) * 100 / rest ))%" \
+      -t "$target" -c "$(pane_dir "${names[j]}")")
+    rest=$(( rest - above ))
+    PANE_IDS+=("$target"); PANE_NAMES+=("${names[j]}")
+  done
+done
 
-PANE_FRONTEND=$(tmux split-window -P -F '#{pane_id}' -v -p 25 -t "$PANE_EMPTY" -c "$ROOT/$FRONTEND_DIR")
-tmux send-keys -t "$PANE_FRONTEND" "$FRONTEND_CMD" C-m
+for i in "${!PANE_IDS[@]}"; do
+  cmd=$(pane_cmd "${PANE_NAMES[i]}")
+  [[ -n "$cmd" ]] && tmux send-keys -t "${PANE_IDS[i]}" "$cmd" C-m
+done
 
-# Do not use `tiled` — it equalizes and wipes the -p heights
-tmux select-pane -t "$PANE_EMPTY"
+# Do not use `tiled` — it equalizes and wipes the -l heights
+for name in empty agent frontend backend; do
+  for i in "${!PANE_IDS[@]}"; do
+    if [[ "${PANE_NAMES[i]}" == "$name" ]]; then
+      tmux select-pane -t "${PANE_IDS[i]}"
+      break 2
+    fi
+  done
+done
 
 exec tmux attach -t "$SESSION"
