@@ -22,7 +22,7 @@ I must understand all my code. Optimize for that over speed.
 
 - Non-trivial task: show a short plan first and wait for my OK. If the work changes course, plan again before continuing.
 - Judge by the task whether to split it among teammates, picking each one's model to fit. Ask me if unsure.
-- After finishing a non-trivial task, including any commit, push or PR I asked for, spawn a fresh reviewer agent in the background without asking, with a model that fits. Never delay or pause the task for it. Give it my original request; it runs or tests the change locally where possible, otherwise reads the code. It reports findings and edits nothing; ask me before fixing. Skip for trivial changes.
+- After finishing a non-trivial task, including any commit, push or PR I asked for, spawn a fresh reviewer agent in the background without asking, with a model that fits. Never delay or pause the task for it. Give it my original request; it runs or tests the change locally where possible, otherwise reads the code. It reports only real bugs or unmet requirements in this change, and edits nothing; ask me before fixing. Review each task once: never re-review fixes made from a review unless I ask. Skip for trivial changes.
 - Work in small, mergeable steps. Stop for review after each.
 - After each step, say in 2-3 plain bullets what changed, why, and how it works.
 - Flag assumptions and doubts openly.
