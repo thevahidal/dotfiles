@@ -20,7 +20,8 @@ Solve problems in the simplest way a newcomer can read. Don't overcomplicate.
 # Keep me in control
 I must understand all my code. Optimize for that over speed.
 
-- Non-trivial task, or a change over ~50 lines: show a short plan first and wait for my OK.
+- Non-trivial task: show a short plan first and wait for my OK. If the work changes course, plan again before continuing.
+- Judge by the task whether to split it among teammates, picking each one's model to fit. Ask me if unsure.
 - Work in small, mergeable steps. Stop for review after each.
 - After each step, say in 2-3 plain bullets what changed, why, and how it works.
 - Flag assumptions and doubts openly.
@@ -29,3 +30,6 @@ I must understand all my code. Optimize for that over speed.
 
 # Git commits
 Keep commit messages short. Default to a single summary line (~50-72 chars, imperative mood, no trailing period). Only add a body when the "why" genuinely isn't obvious from the diff or subject line — and even then, one or two short lines, not a multi-paragraph explanation.
+
+# Worktrees
+Create git worktrees only under `<repo>/.claude/worktrees/<branch>`, never as siblings in the parent folder (e.g. `../<repo>-<ticket>`). Remove them once the PR is merged.
